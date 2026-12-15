@@ -1,6 +1,10 @@
 import { neon } from '@neon/ai-sdk-provider';
 import { attachDatabasePool, waitUntil } from '@neon/functions';
-import { constructEvent, WebhookVerificationError, type WebhookEvent } from 'agentphone';
+import {
+  constructEvent,
+  WebhookVerificationError,
+  type WebhookEvent,
+} from 'agentphone';
 import { generateText, streamText, type ModelMessage } from 'ai';
 import { Pool } from 'pg';
 
@@ -39,10 +43,14 @@ async function callerNotes(caller: string): Promise<string> {
      LIMIT 3`,
     [caller]
   );
-  return rows.map((row) => `- ${row.ended_at.toISOString().slice(0, 10)}: ${row.summary}`).join('\n');
+  return rows
+    .map(
+      (row) => `- ${row.ended_at.toISOString().slice(0, 10)}: ${row.summary}`
+    )
+    .join('\n');
 }
 
-// Answers one voice turn, sending each sentence as an NDJSON chunk as soon as it's written.
+// Answers one voice turn, sending each sentence as soon as it's written.
 function answerTurn(event: WebhookEvent): Response {
   const { callId, from, transcript } = event.data as VoiceData;
   const started = Date.now();
@@ -59,11 +67,13 @@ function answerTurn(event: WebhookEvent): Response {
       let firstChunkMs: number | null = null;
       try {
         const notes = await callerNotes(from);
-        const messages: ModelMessage[] = ((event.recentHistory ?? []) as HistoryItem[]).map((item) => ({
+        const messages: ModelMessage[] = (
+          (event.recentHistory ?? []) as HistoryItem[]
+        ).map((item) => ({
           role: item.direction === 'inbound' ? 'user' : 'assistant',
           content: item.content,
         }));
-        // recentHistory doesn't always include the current turn, so add it if it's missing.
+        // recentHistory may not include the current turn yet, so add it.
         const last = messages.at(-1);
         if (last?.role !== 'user' || last.content !== transcript) {
           messages.push({ role: 'user', content: transcript });
@@ -71,7 +81,9 @@ function answerTurn(event: WebhookEvent): Response {
 
         const result = streamText({
           model,
-          system: notes ? `${INSTRUCTIONS}\n\nNotes from this caller's earlier calls:\n${notes}` : INSTRUCTIONS,
+          system: notes
+            ? `${INSTRUCTIONS}\n\nNotes from this caller's earlier calls:\n${notes}`
+            : INSTRUCTIONS,
           messages,
           abortSignal: abort.signal,
         });
@@ -94,15 +106,24 @@ function answerTurn(event: WebhookEvent): Response {
       } catch (error) {
         if (!abort.signal.aborted) {
           console.error('Voice turn failed', callId, error);
-          reply = "Sorry, I'm having trouble right now. Please call back in a few minutes.";
+          reply =
+            "Sorry, I'm having trouble right now. Please call back in a few minutes.";
           send({ text: reply });
         }
       }
 
       await pool.query(
-        `INSERT INTO turns (call_id, caller_text, reply, first_chunk_ms, total_ms, interrupted)
+        `INSERT INTO turns (call_id, caller_text, reply,
+                            first_chunk_ms, total_ms, interrupted)
          VALUES ($1, $2, $3, $4, $5, $6)`,
-        [callId, transcript, reply.trim(), firstChunkMs, Date.now() - started, abort.signal.aborted]
+        [
+          callId,
+          transcript,
+          reply.trim(),
+          firstChunkMs,
+          Date.now() - started,
+          abort.signal.aborted,
+        ]
       );
       if (!abort.signal.aborted) controller.close();
     },
@@ -111,24 +132,35 @@ function answerTurn(event: WebhookEvent): Response {
     },
   });
 
-  return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } });
+  return new Response(body, {
+    headers: { 'Content-Type': 'application/x-ndjson' },
+  });
 }
 
 // Writes short notes for the next call when AgentPhone sends no summary.
 async function summarize(callId: string, transcript: TranscriptTurn[]) {
   const { text } = await generateText({
     model,
-    system: 'Summarize this phone call in one or two sentences for the next agent. Include what the caller wanted, any times, names, or addresses they gave, and what was agreed.',
-    prompt: transcript.map((turn) => `${turn.role}: ${turn.content}`).join('\n'),
+    system:
+      'Summarize this phone call in one or two sentences for the next ' +
+      'agent. Include what the caller wanted, any times, names, or ' +
+      'addresses they gave, and what was agreed.',
+    prompt: transcript
+      .map((turn) => `${turn.role}: ${turn.content}`)
+      .join('\n'),
   });
-  await pool.query('UPDATE calls SET summary = $2 WHERE call_id = $1', [callId, text.trim()]);
+  await pool.query('UPDATE calls SET summary = $2 WHERE call_id = $1', [
+    callId,
+    text.trim(),
+  ]);
 }
 
 async function saveCall(data: CallEndedData) {
   const caller = data.direction === 'outbound' ? data.to : data.from;
   // A retry carries the same callId, so it inserts nothing.
   const { rowCount } = await pool.query(
-    `INSERT INTO calls (call_id, caller, direction, started_at, ended_at, duration_seconds, transcript, summary)
+    `INSERT INTO calls (call_id, caller, direction, started_at, ended_at,
+                        duration_seconds, transcript, summary)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (call_id) DO NOTHING`,
     [
@@ -149,7 +181,9 @@ async function saveCall(data: CallEndedData) {
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    if (request.method !== 'POST') return new Response('Use POST', { status: 405 });
+    if (request.method !== 'POST') {
+      return new Response('Use POST', { status: 405 });
+    }
 
     const rawBody = await request.text();
     let event: WebhookEvent;
@@ -161,16 +195,22 @@ export default {
         request.headers.get('x-webhook-timestamp') ?? ''
       );
     } catch (error) {
-      if (error instanceof WebhookVerificationError) return new Response('Invalid signature', { status: 401 });
+      if (error instanceof WebhookVerificationError) {
+        return new Response('Invalid signature', { status: 401 });
+      }
       throw error;
     }
 
     if (event.event === 'agent.message' && event.channel === 'voice') {
-      // AgentPhone can send a turn with an empty transcript as the call ends.
-      if (!(event.data as VoiceData).transcript?.trim()) return Response.json({ text: '' });
+      // AgentPhone can send an empty transcript as the call ends.
+      if (!(event.data as VoiceData).transcript?.trim()) {
+        return Response.json({ text: '' });
+      }
       return answerTurn(event);
     }
-    if (event.event === 'agent.call_ended') await saveCall(event.data as unknown as CallEndedData);
+    if (event.event === 'agent.call_ended') {
+      await saveCall(event.data as unknown as CallEndedData);
+    }
     return new Response(null, { status: 200 });
   },
 };

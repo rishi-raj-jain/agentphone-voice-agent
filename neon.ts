@@ -7,7 +7,10 @@ export default defineConfig({
       name: 'AgentPhone voice agent',
       source: './functions/voice-agent.ts',
       env: {
-        AGENTPHONE_WEBHOOK_SECRET: { value: process.env.AGENTPHONE_WEBHOOK_SECRET, required: true },
+        AGENTPHONE_WEBHOOK_SECRET: {
+          value: process.env.AGENTPHONE_WEBHOOK_SECRET,
+          required: true,
+        },
       },
     },
   },
