@@ -1,0 +1,23 @@
+{
+  "private": true,
+  "type": "module",
+  "name": "agentphone-voice-agent",
+  "scripts": {
+    "db:schema": "neon psql -- -f schema.sql",
+    "deploy": "neon deploy --env .env.local",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@neon/ai-sdk-provider": "^1.9.1",
+    "@neon/config": "^1.14.22",
+    "@neon/functions": "^0.11.0",
+    "agentphone": "^1.0.27",
+    "ai": "^6.0.346",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5.9.3"
+  }
+}
